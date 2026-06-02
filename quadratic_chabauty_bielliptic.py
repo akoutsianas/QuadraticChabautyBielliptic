@@ -113,45 +113,22 @@ class QuadraticChabautyBielliptic:
         """
         return all(abs(coef) < 1000 for coef in polynomial.coefficients())
 
-    @staticmethod
-    def embeddings(K, p, prec):
-        r"""
-        The embedding(s) `K = \QQ(\sqrt{D}) \hookrightarrow \QQ_p`.
-
-        Added to the forked repo, JB2023.
-        """
-        Q = Qp(p, prec)
-        OK = K.maximal_order()
-        pOK = factor(p * OK)
-        if (len(pOK) == 2 and pOK[0][1] == 1):
-            R = Q['x']
-            r1, r2 = R(K.defining_polynomial()).roots()
-            psi1 = K.hom([r1[0]])
-            psi2 = K.hom([r2[0]])
-            return [psi1, psi2]
-        else:
-            Fext = Q.extension(K.defining_polynomial(), names='a')
-            a = Fext.gen()
-            psi = [K.hom([a])]
-            return psi
-
-    @staticmethod
-    def adjusted_prec_Log(n, p):
+    def adjusted_prec_Log(self, n):
         r"""
         Compute sufficient `t`-adic precision so that the formal group logarithm
         on an elliptic curve returns correct results modulo `p^n`.
         For `n \le p^p - p`, uses the proof of [Proposition 3.11, BBCF+19].
         """
-        if n <= p**p - p:
+        if n <= self.p**self.p - self.p:
             M = n
             r = n
-            while r % p != 0:
+            while r % self.p != 0:
                 r += 1
-            if r - r.valuation(p) < n:
+            if r - r.valuation(self.p) < n:
                 M = r + 1
         else:
             M = n
-            while M - RR(log(M) / log(p)).floor() < n:
+            while M - RR(log(M) / log(self.p)).floor() < n:
                 M += 1
             # m - ord_p(m) >= m - (log_p(m)).floor()
             # the RHS is increasing as (log_p(m+1)).floor() <= (log_p(m)).floor() + 1
@@ -177,104 +154,97 @@ class QuadraticChabautyBielliptic:
     # Maps X -> E_1, X -> E_2 (from the [BD18] code)
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def X_to_E1map(Xpt, E1, a6):
+    def X_to_E1map(self, Xpt, E1):
         if Xpt[2] == 0 or Xpt == 'inf+' or Xpt == 'inf-':
             return E1(0, 1, 0)
         else:
             x, y, _ = Xpt
-            return E1(a6 * x**2, a6 * y)
+            return E1(self._a6 * x**2, self._a6 * y)
 
-    @staticmethod
-    def X_to_E2map(Xpt, E2, a0, a6):
+    def X_to_E2map(self, Xpt, E2):
         if Xpt[2] == 0:
-            return E2(0, a0 * a6.sqrt())
+            # over Qp the square root of a6 is needed; use the rational root when
+            # a6 is a square over QQ, otherwise the p-adic one.
+            if self._a6.is_square():
+                a6sqrt = self._a6.sqrt()
+            else:
+                a6sqrt = self.Qp(self._a6).sqrt()
+            return E2(0, self._a0 * a6sqrt)
         elif Xpt == 'inf+' or Xpt == 'inf-':
             # only for curves over Q
-            sqr = a6.sqrt()
+            sqr = self._a6.sqrt()
             if (sqr > 0 and Xpt == 'inf+') or (sqr < 0 and Xpt == 'inf-'):
-                return E2(0, sqr * a0)
+                return E2(0, sqr * self._a0)
             else:
-                return E2(0, -sqr * a0)
+                return E2(0, -sqr * self._a0)
         else:
             x, y, _ = Xpt
             if x != 0:
-                return E2(a0 * x**(-2), a0 * y * x**(-3))
+                return E2(self._a0 * x**(-2), self._a0 * y * x**(-3))
             else:
                 return E2(0, 1, 0)
 
-    @staticmethod
-    def param_f1(x, y, a6):
+    def param_f1(self, x, y):
         r"""
         Return the coordinates of `f_1(z)` in terms of the local coordinate with
         respect to which `z = (x, y)`.
         """
-        return a6 * x**2, a6 * y
+        return self._a6 * x**2, self._a6 * y
 
-    @staticmethod
-    def param_f2(x, y, a0):
+    def param_f2(self, x, y):
         r"""
         Return the coordinates of `f_2(z)` in terms of the local coordinate with
         respect to which `z = (x, y)`.
         """
-        return a0 * x**(-2), a0 * y * x**(-3)
+        return self._a0 * x**(-2), self._a0 * y * x**(-3)
 
     # ------------------------------------------------------------------
     # Lifting points and local coordinates
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def Q_lift(CK, Q, p):
+    def Q_lift(self, Q):
         r"""
-        Compute a point lifting a given affine point over `\GF p`.
+        Compute a point on ``self.HQp`` lifting a given affine point ``Q`` over
+        `\GF p`.
 
-        INPUT:
-
-        - ``CK`` -- a hyperelliptic curve over `\QQ_p`, given by `y^2 = f(x)`,
-          with good reduction at `p`.
-        - ``Q`` -- a point in `CK(\GF p)`.
-        - ``p`` -- the prime of the first two input items.
-
-        OUTPUT: the point `P` on ``CK`` lifting `Q` with `x(P) \in \ZZ`,
+        OUTPUT: the point `P` on ``self.HQp`` lifting `Q` with `x(P) \in \ZZ`,
         `0 \le x(P) \le p-1` if `y(Q) \neq 0`, and `y(P) = 0` if `y(Q) = 0`.
         """
-        pol1, pol2 = CK.hyperelliptic_polynomials()
-        assert pol2 == 0, "Need CK in the form y^2 = f(x)"
+        pol1, pol2 = self.HQp.hyperelliptic_polynomials()
+        assert pol2 == 0, "Need HQp in the form y^2 = f(x)"
         xQ = Integers()(Q[0])
         yQ = Integers()(Q[1])
         if yQ == 0:
             r = pol1.roots()
-            Q_lift = CK(exists(r, lambda a: (Integers()(a[0]) - xQ) % p == 0)[1][0], 0)
+            Q_lift = self.HQp(exists(r, lambda a: (Integers()(a[0]) - xQ) % self.p == 0)[1][0], 0)
         else:
-            K = CK.base_ring()
+            K = self.HQp.base_ring()
             xQ = K(xQ)
-            lifts = CK.lift_x(xQ, all=True)
+            lifts = self.HQp.lift_x(xQ, all=True)
             for i in range(len(lifts)):
-                if (Integers()(lifts[i][1]) - yQ) % p == 0:
+                if (Integers()(lifts[i][1]) - yQ) % self.p == 0:
                     Q_lift = lifts[i]
         return Q_lift
 
-    @staticmethod
-    def local_coordinates_at_infinity_g2_even(H, prec=20, name='t'):
+    def local_coordinates_at_infinity_g2_even(self, name='t'):
         r"""
-        Return local coordinates at one of the points at infinity on `H`, given by
-        `y^2 = f(x)` where `\deg f` is even.
+        Return local coordinates at one of the points at infinity on ``self.HQp``,
+        given by `y^2 = f(x)` where `\deg f` is even.
         """
-        pols = H.hyperelliptic_polynomials()
-        assert pols[1] == 0, "Need H in the form y^2 = f(x)"
+        pols = self.HQp.hyperelliptic_polynomials()
+        assert pols[1] == 0, "Need HQp in the form y^2 = f(x)"
         pol = pols[0]
-        K = LaurentSeriesRing(H.base_ring(), name, prec + 2)
+        K = LaurentSeriesRing(self.HQp.base_ring(), name, self.prec + 2)
         t = K.gen()
         x = t**(-1)
-        y = (pol(x))**(1 / 2)
-        return x + O(t**(prec + 2)), y + O(t**(prec + 2))
+        y = (pol(x))**(QQ(1) / 2)
+        return x + O(t**(self.prec + 2)), y + O(t**(self.prec + 2))
 
     # ------------------------------------------------------------------
     # Integral of the second kind on an elliptic curve
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def int_w1_b(E, P, p, m, prec, fm=None, Dfm=None):
+    def int_w1_b(self, E, P, m, fm=None, Dfm=None):
         r"""
         Given an elliptic curve ``E`` (over `\QQ` or `\QQ_p`) and a non-torsion
         point ``P`` in `E(\QQ_p)`, return the integral of
@@ -282,18 +252,18 @@ class QuadraticChabautyBielliptic:
         to ``P``.
 
         This does not use Coleman integration, only transformation properties
-        under the group law and formal group integrals; ``p`` need not be of good
-        reduction.
+        under the group law and formal group integrals; the prime ``self.p`` need
+        not be of good reduction.
 
         INPUT:
 
         - ``E`` -- an elliptic curve over `\QQ` or `\QQ_p`.
         - ``P`` -- a point on ``E`` over `\QQ_p`.
-        - ``p`` -- the prime of the first two input items.
-        - ``m`` -- an integer such that `mP` lies in the formal group at `p`.
-        - ``prec`` -- the desired absolute precision of the output.
-        - ``fm`` -- the `m`-th division polynomial for ``E`` or ``False``.
-        - ``Dfm`` -- the image of ``fm`` under the invariant derivation, or ``False``.
+        - ``m`` -- an integer such that `mP` lies in the formal group at ``self.p``.
+        - ``fm`` -- the `m`-th division polynomial for ``E`` or ``None``.
+        - ``Dfm`` -- the image of ``fm`` under the invariant derivation, or ``None``.
+
+        The prime and precision are ``self.p`` and ``self.prec``.
         """
         if not fm:
             if m % 2 == 1:
@@ -312,19 +282,19 @@ class QuadraticChabautyBielliptic:
         DfmP = Dfm(P[0], P[1])
         mP = m * P
         tmP = -mP[0] / mP[1]
-        assert tmP % p == 0, "mP is not in the formal group."
+        assert tmP % self.p == 0, "mP is not in the formal group."
         Ef = E.formal_group()
-        des_prec = prec + m.valuation(p)
-        adj_prec = QuadraticChabautyBielliptic.adjusted_prec_Log(des_prec, p)
+        des_prec = self.prec + m.valuation(self.p)
+        adj_prec = self.adjusted_prec_Log(des_prec)
         xinf = Ef.x(prec=adj_prec)
         omegainf = Ef.differential(prec=adj_prec + 2)
         omega1 = xinf * omegainf
         t = omega1.parent().gens()[0]
         intmP = (omega1.integral() + t**(-1)).power_series().truncate()(tmP) - tmP**(-1) + E.a1() / 2
         # note: E.a1()/2 is the constant of integration that makes the integral odd.
-        out = 1 / m * (intmP + 1 / m * DfmP / fmP) + O(p**prec)
+        out = 1 / m * (intmP + 1 / m * DfmP / fmP) + O(self.p**self.prec)
         prec_rel = out.precision_relative()
-        return Qp(p, prec_rel)(out)
+        return Qp(self.p, prec_rel)(out)
 
     # ------------------------------------------------------------------
     # Local height machinery (from [Bia20] / modified Sage builtins)
@@ -568,8 +538,8 @@ class QuadraticChabautyBielliptic:
                                    + [q**(-1), q**(-2), q**(-3), q**(-4)]):
                             try:
                                 Pq = Hq.lift_x(xq)
-                                f1Pq = self.X_to_E1map(Pq, self.E1.change_ring(Qp(q, self.prec)), self._a6)
-                                f2Pq = self.X_to_E2map(Pq, self.E2.change_ring(Qp(q, self.prec)), self._a0, self._a6)
+                                f1Pq = self.X_to_E1map(Pq, self.E1.change_ring(Qp(q, self.prec)))
+                                f2Pq = self.X_to_E2map(Pq, self.E2.change_ring(Qp(q, self.prec)))
                                 break
                             except ValueError:
                                 pass
@@ -711,7 +681,7 @@ class QuadraticChabautyBielliptic:
         self.c2 = (self.E2.a1()**2 + 4 * self.E2.a2() - E2_p_2) / 12
 
         # formal group logarithms
-        Log_prec = self.adjusted_prec_Log(self.prec + max([m1.valuation(self.p), m2.valuation(self.p)]), self.p)
+        Log_prec = self.adjusted_prec_Log(self.prec + max([m1.valuation(self.p), m2.valuation(self.p)]))
         Log1 = self.E1.formal_group().log(prec=Log_prec).truncate()
         Log2 = self.E2.formal_group().log(prec=Log_prec).truncate()
         self.Log1 = Log1
@@ -794,9 +764,9 @@ class QuadraticChabautyBielliptic:
         coordinates on `H` at ``Q``, and ``t`` is the disc parameter.
         """
         if P[2] != 0:
-            Q = self.Q_lift(self.HQp, P, self.p)
-            f1 = self.X_to_E1map(Q, self.E1Qp, self._a6)
-            f2 = self.X_to_E2map(Q, self.E2Qp, self._a0, self._a6)
+            Q = self.Q_lift(P)
+            f1 = self.X_to_E1map(Q, self.E1Qp)
+            f2 = self.X_to_E2map(Q, self.E2Qp)
             xx, yy = self.HQp.local_coord(Q, prec=self.prec)
         else:
             # Sage >= 10.x: even-degree models use weighted projective coords;
@@ -804,12 +774,12 @@ class QuadraticChabautyBielliptic:
             # works here since the X_to_E* maps only test that the third
             # coordinate vanishes.
             Q = self.HQp.points_at_infinity()[0]
-            f1 = self.X_to_E1map(Q, self.E1Qp, self._a6)
+            f1 = self.X_to_E1map(Q, self.E1Qp)
             if not self._a6.is_square():
-                f2 = self.X_to_E2map(Q, self.E2Qp, self._a0, self.Qp(self._a6))
+                f2 = self.X_to_E2map(Q, self.E2Qp)
             else:
-                f2 = self.X_to_E2map(Q, self.E2Qp, self._a0, self._a6)
-            xx, yy = self.local_coordinates_at_infinity_g2_even(self.HQp, prec=self.prec)
+                f2 = self.X_to_E2map(Q, self.E2Qp)
+            xx, yy = self.local_coordinates_at_infinity_g2_even()
 
         # ---- constants attached to f1 ----
         if f1[2] == 0:
@@ -840,7 +810,7 @@ class QuadraticChabautyBielliptic:
         else:
             mf1 = self.m1 * f1
             Logf1 = 1/self.m1 * self.Log1(-self.Qp(mf1[0]/mf1[1]))
-            int_w1_b_f1 = self.int_w1_b(self.E1, f1, self.p, self.m1, self.prec, fm=self.fm1, Dfm=self.Dfm1)
+            int_w1_b_f1 = self.int_w1_b(self.E1, f1, self.m1, fm=self.fm1, Dfm=self.Dfm1)
             hf1 = -2/self.m1**2 * log(self.sigma1(-mf1[0]/mf1[1]) / self.fm1(f1[0], f1[1]))
 
         # ---- constants attached to f2 ----
@@ -876,14 +846,14 @@ class QuadraticChabautyBielliptic:
         else:
             mf2 = self.m2 * f2
             Logf2 = 1/self.m2 * self.Log2(-self.Qp(mf2[0]/mf2[1]))
-            int_w1_b_f2 = self.int_w1_b(self.E2, f2, self.p, self.m2, self.prec, fm=self.fm2, Dfm=self.Dfm2)
+            int_w1_b_f2 = self.int_w1_b(self.E2, f2, self.m2, fm=self.fm2, Dfm=self.Dfm2)
             hf2 = -2/self.m2**2 * log(self.sigma2(-mf2[0]/mf2[1]) / self.fm2(f2[0], f2[1]))
 
         int_w1bar_b_f1 = int_w1_b_f1 + self.c1 * Logf1
         int_w1bar_b_f2 = int_w1_b_f2 + self.c2 * Logf2
 
         # ---- series expansions of functions on E1 ----
-        x_in_disk_of_f1, y_in_disk_of_f1 = self.param_f1(xx, yy, self._a6)
+        x_in_disk_of_f1, y_in_disk_of_f1 = self.param_f1(xx, yy)
         t = x_in_disk_of_f1.parent().gens()[0]
         x_f1_new = x_in_disk_of_f1(self.p * t)
         y_f1_new = y_in_disk_of_f1(self.p * t)
@@ -902,7 +872,7 @@ class QuadraticChabautyBielliptic:
         h_nearf1 = hf1 + twice_double_int_near_f1 + 2 * int_w1bar_b_f1 * w0_1_int
 
         # ---- series expansions of functions on E2 ----
-        x_in_disk_of_f2, y_in_disk_of_f2 = self.param_f2(xx, yy, self._a0)
+        x_in_disk_of_f2, y_in_disk_of_f2 = self.param_f2(xx, yy)
         if P[2] == 0:
             if f2[1] != y_in_disk_of_f2(Integer(0)):
                 y_in_disk_of_f2 = -y_in_disk_of_f2
