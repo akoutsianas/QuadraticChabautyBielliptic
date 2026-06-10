@@ -113,11 +113,12 @@ class QuadraticChabautyBielliptic:
         """
         return all(abs(coef) < 1000 for coef in polynomial.coefficients())
 
-    def adjusted_prec_Log(self, n):
+    def _adjusted_prec_elliptic_curve_formal_group_log(self, n):
         r"""
         Compute sufficient `t`-adic precision so that the formal group logarithm
         on an elliptic curve returns correct results modulo `p^n`.
-        For `n \le p^p - p`, uses the proof of [Proposition 3.11, BBCF+19].
+        For `n \le p^p - p`, uses the proof of [Proposition 3.11, BBCF+19] for the statement that
+        `\ord_{p}(b_i)\geq n` for all `i\geq M`.
         """
         if n <= self.p**self.p - self.p:
             M = n
@@ -127,12 +128,12 @@ class QuadraticChabautyBielliptic:
             if r - r.valuation(self.p) < n:
                 M = r + 1
         else:
-            M = n
-            while M - RR(log(M) / log(self.p)).floor() < n:
-                M += 1
             # m - ord_p(m) >= m - (log_p(m)).floor()
             # the RHS is increasing as (log_p(m+1)).floor() <= (log_p(m)).floor() + 1
             # so it suffices to find the smallest M for which M - (log_p(M)).floor() >= n.
+            M = n
+            while M - RR(log(M) / log(self.p)).floor() < n:
+                M += 1
         return M
 
     @staticmethod
@@ -285,7 +286,7 @@ class QuadraticChabautyBielliptic:
         assert tmP % self.p == 0, "mP is not in the formal group."
         Ef = E.formal_group()
         des_prec = self.prec + m.valuation(self.p)
-        adj_prec = self.adjusted_prec_Log(des_prec)
+        adj_prec = self._adjusted_prec_elliptic_curve_formal_group_log(des_prec)
         xinf = Ef.x(prec=adj_prec)
         omegainf = Ef.differential(prec=adj_prec + 2)
         omega1 = xinf * omegainf
@@ -596,7 +597,7 @@ class QuadraticChabautyBielliptic:
     # Step 1a: minimal models of E1, E2 and isomorphisms to them
     # ==================================================================
 
-    def _elliptic_curves_models_and_isomorphisms(self):
+    def _elliptic_curves_models_isomorphisms_heights(self):
         r"""
         Compute the minimal models of `E_1, E_2`, the isomorphisms to them, the
         generators of the free parts of `E_1(F)`, `E_2(F)` and their `p`-adic
@@ -625,6 +626,13 @@ class QuadraticChabautyBielliptic:
         self.P1 = psi1(P1m)
         self.P2 = psi2(P2m)
 
+        # base changes of E1, E2 to Fp
+
+        self.E1Fp = self.E1.change_ring(self.Fp)
+        self.E2Fp = self.E2.change_ring(self.Fp)
+        self.m1 = self.E1Fp.abelian_group().exponent()
+        self.m2 = self.E2Fp.abelian_group().exponent()
+
         # base changes of E1, E2 to Qp
         self.E1Qp = self.E1.change_ring(self.Qp)
         self.E2Qp = self.E2.change_ring(self.Qp)
@@ -652,48 +660,40 @@ class QuadraticChabautyBielliptic:
         # computed by self._elliptic_curves_models_isomorphisms() (Step 1a),
         # which must be called before this method.
 
-        # base changes
-        E1p = self.E1.change_ring(self.Fp)
-        E2p = self.E2.change_ring(self.Fp)
-        self.E1p = E1p
-        self.E2p = E2p
-        m1 = E1p.abelian_group().exponent()
-        m2 = E2p.abelian_group().exponent()
-        self.m1 = m1
-        self.m2 = m2
-
         # p-adic E2, sigma and the constants c1, c2
-        E2_p_1 = self.E1.padic_E2(self.p, self.prec + self.p.valuation(3), check_hypotheses=False)
-        E2_p_2 = self.E2.padic_E2(self.p, self.prec + self.p.valuation(3), check_hypotheses=False)
+        padic_eisenstein_1 = self.E1.padic_E2(self.p, self.prec + self.p.valuation(3), check_hypotheses=False)
+        padic_eisenstein_2 = self.E2.padic_E2(self.p, self.prec + self.p.valuation(3), check_hypotheses=False)
         try:
-            sigma1 = self.E1.padic_sigma(self.p, self.prec, E2=E2_p_1).truncate()
+            sigma1 = self.E1.padic_sigma(self.p, self.prec, E2=padic_eisenstein_1).truncate()
         except ValueError:
-            E2_p_1 = self.E1.padic_E2(self.p, self.prec + self.p.valuation(3) + 5, check_hypotheses=False)
-            sigma1 = self.E1.padic_sigma(self.p, self.prec, E2=E2_p_1).truncate()
+            padic_eisenstein_1 = self.E1.padic_E2(self.p, self.prec + self.p.valuation(3) + 5, check_hypotheses=False)
+            sigma1 = self.E1.padic_sigma(self.p, self.prec, E2=padic_eisenstein_1).truncate()
         try:
-            sigma2 = self.E2.padic_sigma(self.p, self.prec, E2=E2_p_2).truncate()
+            sigma2 = self.E2.padic_sigma(self.p, self.prec, E2=padic_eisenstein_2).truncate()
         except ValueError:
-            E2_p_2 = self.E2.padic_E2(self.p, self.prec + self.p.valuation(3) + 5, check_hypotheses=False)
-            sigma2 = self.E2.padic_sigma(self.p, self.prec, E2=E2_p_2).truncate()
+            padic_eisenstein_2 = self.E2.padic_E2(self.p, self.prec + self.p.valuation(3) + 5, check_hypotheses=False)
+            sigma2 = self.E2.padic_sigma(self.p, self.prec, E2=padic_eisenstein_2).truncate()
         self.sigma1 = sigma1
         self.sigma2 = sigma2
-        self.c1 = (self.E1.a1()**2 + 4 * self.E1.a2() - E2_p_1) / 12
-        self.c2 = (self.E2.a1()**2 + 4 * self.E2.a2() - E2_p_2) / 12
+        self.c1 = (self.E1.a1()**2 + 4 * self.E1.a2() - padic_eisenstein_1) / 12
+        self.c2 = (self.E2.a1()**2 + 4 * self.E2.a2() - padic_eisenstein_2) / 12
 
         # formal group logarithms
-        Log_prec = self.adjusted_prec_Log(self.prec + max([m1.valuation(self.p), m2.valuation(self.p)]))
-        Log1 = self.E1.formal_group().log(prec=Log_prec).truncate()
-        Log2 = self.E2.formal_group().log(prec=Log_prec).truncate()
-        self.Log1 = Log1
-        self.Log2 = Log2
+        log_prec = self._adjusted_prec_elliptic_curve_formal_group_log(
+            self.prec + max([self.m1.valuation(self.p), self.m2.valuation(self.p)])
+        )
+        self.Log1 = self.E1.formal_group().log(prec=log_prec).truncate()
+        self.Log2 = self.E2.formal_group().log(prec=log_prec).truncate()
 
         # logarithms of the generators
-        ordP1 = E1p(self.P1).order()
+        ordP1 = self.E1Fp(self.P1).order()
         mP1 = ordP1 * self.P1
-        ordP2 = E2p(self.P2).order()
+        ordP2 = self.E2Fp(self.P2).order()
         mP2 = ordP2 * self.P2
-        Log1P1 = 1 / ordP1 * Log1(self.Qp(-(mP1[0] / mP1[1]))) + O(self.p**self.prec)
-        Log2P2 = 1 / ordP2 * Log2(self.Qp(-(mP2[0] / mP2[1]))) + O(self.p**self.prec)
+        z1 = self.Qp(-(mP1[0] / mP1[1]))
+        z2 = self.Qp(-(mP2[0] / mP2[1]))
+        Log1P1 = 1 / ordP1 * self.Log1(z1) + O(self.p**self.prec)
+        Log2P2 = 1 / ordP2 * self.Log2(z2) + O(self.p**self.prec)
 
         Log1P1 = Qp(self.p, self.prec - Log1P1.valuation())(Log1P1)
         Log2P2 = Qp(self.p, self.prec - Log2P2.valuation())(Log2P2)
@@ -1087,7 +1087,7 @@ class QuadraticChabautyBielliptic:
         """
 
         # Step 1a: minimal models of E1, E2 and isomorphisms to them
-        self._elliptic_curves_models_and_isomorphisms()
+        self._elliptic_curves_models_isomorphisms_heights()
 
         # Step 1: minimal models, p-adic heights and the constants alpha_i
         self._setup_heights()
